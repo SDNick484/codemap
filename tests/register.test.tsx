@@ -356,3 +356,21 @@ test('a failed call fails the same way', async ($, on) => {
   const ran = await $.tool.call({ tool: 'Edit', file_path: '/r/src/a.ts', old_string: 'a', new_string: 'b' })
   expect([ran.isError, ran.result]).toEqual([true, 'boom'])
 })
+
+test('redraws that overlap in a resize each get cells of their own size', async ($, on) => {
+  engine(on)
+  await $.command.run(TOGGLE)
+  const ui = await $.ui.mount(pane(72, 49))
+  const sizes = [[72, 44], [72, 49], [66, 34]] as const
+  // A drawing whose cells are of another size is refused, and its Raster is not there to find
+  const drawn = await Promise.all(
+    sizes.map(async ([cols, rows]) => {
+      await ui.redraw(pane(cols, rows).props)
+      return (await ui.find({ type: 'Raster' })) !== undefined
+    }),
+  )
+  expect(drawn).toEqual([true, true, true])
+  const raster = await ui.find({ type: 'Raster' })
+  expect([raster?.props.columns, raster?.props.rows]).toEqual([66, 34])
+  await ui.unmount()
+})
