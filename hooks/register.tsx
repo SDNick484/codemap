@@ -358,14 +358,16 @@ export const register: Register = on => {
     const rows = Math.min(MAX_ROWS, e.props.scroll.bodyRows)
     if (problem !== '' || cols < 1 || rows < 1) return <Text dimColor>{problem || 'No room for the map.'}</Text>
     if (frame === null || frame.layout.cols !== cols || frame.rows !== rows) frame = build(cols, rows)
-    paint(frame, touches.keys(), await $.clock.now())
+    // A resize can draw a second size while this one waits for the clock
+    const shown = frame
+    paint(shown, touches.keys(), await $.clock.now())
     // The Raster is mounted once this returns: pick up any fade, and any change it missed, from there
     isMounted = true
     if (glowing.size > 0) timer ??= $.clock.every(FRAME_MS, () => void draw($))
     if (isStale) void refreshSoon($).catch(() => {})
     return (
       <Box flexDirection="column">
-        <Raster key={MAP} columns={cols} rows={rows} cells={frame.encode()} />
+        <Raster key={MAP} columns={cols} rows={rows} cells={shown.encode()} />
       </Box>
     )
   })
