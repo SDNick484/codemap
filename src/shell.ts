@@ -261,7 +261,8 @@ export function parseMatches(stdout: string, onlyFile: string | null, isList: bo
     } else if (onlyFile === null) path = /^([^:]+):/.exec(line)?.[1]
     if (!path) continue
     if (!lines.has(path)) lines.set(path, [])
-    if (at !== undefined) lines.get(path)!.push(Number(at))
+    // Lines count from 1
+    if (Number(at) > 0) lines.get(path)!.push(Number(at))
   }
   const out: Access[] = []
   for (const [path, numbers] of lines) {
