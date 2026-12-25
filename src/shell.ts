@@ -204,7 +204,9 @@ function reader(name: string, words: readonly Word[]): Reader | null {
       if (range) {
         const from = Number(range[1])
         const end = range[3]
-        spans.push({ from, to: end === undefined ? from : end === '$' ? null : Number(end) + (range[2] ? from : 0) })
+        // A range that ends before it starts is its first line
+        const to = end === undefined ? from : Math.max(from, Number(end) + (range[2] ? from : 0))
+        spans.push({ from, to: end === '$' ? null : to })
       } else if (/^\s*\$\s*p\s*$/.test(piece)) spans.push({ from: -1, to: null })
       else if (!/^\s*(\d+\s*q\s*)?$/.test(piece)) return null
     }
@@ -298,6 +300,8 @@ export function shellAccesses(command: string, stdout: string | null): Access[] 
     const [first, ...rest] = pipeline.stages as [Stage, ...Stage[]]
     const name = nameOf(first)
     const words = first.words.slice(1)
+    // Of `cd a && b &` nothing is known, and the shell that goes on is still where it was
+    if (isBackground(pipelines, i)) return
     const isSure = didRun(pipelines, i)
     if (name === 'cd' || name === 'pushd' || name === 'popd') {
       const [to] = words
@@ -307,7 +311,7 @@ export function shellAccesses(command: string, stdout: string | null): Access[] 
       folder = next === null ? null : next.replace(/\/*$/, '/')
       return
     }
-    if (!isSure || first.isUnsure || pipeline.after === '&') return
+    if (!isSure || first.isUnsure) return
     if (name === 'rm') {
       const args = options(words, /^(-[rRfvd]+|--(recursive|force|verbose))$/, /^$/)
       for (const path of placed(args?.operands ?? [])) out.push({ path, op: 'delete', from: null, to: null })
@@ -355,6 +359,16 @@ export function shellAccesses(command: string, stdout: string | null): Access[] 
     }
   })
   return out
+}
+
+/** Whether the list a command is in ends with `&`. */
+function isBackground(pipelines: readonly Pipeline[], at: number): boolean {
+  let end = at
+  while (pipelines[end]!.after === '&&' || pipelines[end]!.after === '||') {
+    if (end === pipelines.length - 1) return false
+    end += 1
+  }
+  return pipelines[end]!.after === '&'
 }
 
 /** Whether a command after `&&` or `||` surely ran, given that the whole command succeeded. */
