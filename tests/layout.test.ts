@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { layout, sizeCap, type FileSize, type Layout } from '../src/layout'
+import { cases } from './cases/layout'
 
 const repo = (folders: number, each: number): FileSize[] =>
   Array.from({ length: folders * each }, (_, i) => ({
@@ -74,3 +75,13 @@ describe('layout', () => {
     expect(layout(repo(9, 9), 80, 40).tiles).toEqual(layout(repo(9, 9).reverse(), 80, 40).tiles)
   })
 })
+
+for (const { name, files, cols, rows, tiles, headers, slots } of cases) {
+  test(`shared case: ${name}`, () => {
+    const map = layout(files.map(([path, size]) => ({ path, size })), cols, rows)
+    expect(map.tiles.map(t => [t.kind, t.path, t.label, t.files, t.x, t.y, t.w, t.h])).toEqual(tiles)
+    expect(map.headers.map(h => [h.path, h.label, h.x, h.y, h.w])).toEqual(headers)
+    const found = [...map.slots].map(([path, slot]) => [path, slot.tile, slot.from, slot.to])
+    expect(found.sort((a, b) => (a[0]! < b[0]! ? -1 : 1))).toEqual(slots)
+  })
+}
