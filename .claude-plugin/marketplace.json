@@ -1,0 +1,12 @@
+{
+  "name": "codemap",
+  "description": "A live treemap of the code Claude is reading and editing.",
+  "owner": { "name": "SDNick484" },
+  "plugins": [
+    {
+      "name": "codemap",
+      "source": "./",
+      "description": "A live treemap of the repo in a docked pane, showing which code is being read and edited"
+    }
+  ]
+}
