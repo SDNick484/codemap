@@ -13,7 +13,7 @@ const pane = (bodyColumns = 40, bodyRows = 12) =>
 type Repo = { root: string; index: Record<string, number>; status: string; worktrees: string[]; lines: Record<string, number> }
 
 /** The engine beneath the mod: a repo of three files, and what the mod asked for. */
-function engine(on: On, given: Partial<Repo> | 'none' = {}, setting: { noColor?: string; isStill?: boolean; isStuck?: boolean } = {}) {
+function engine(on: On, given: Partial<Repo> | 'none' = {}, setting: { noColor?: string; isStill?: boolean; isStuck?: boolean; hasNoTrees?: boolean } = {}) {
   const never = new Promise<never>(() => {})
   const repo: Repo = {
     root: '/r',
@@ -46,6 +46,7 @@ function engine(on: On, given: Partial<Repo> | 'none' = {}, setting: { noColor?:
     if (program === 'wc') return done(e.argv.slice(3).flatMap(path => (path in repo.lines ? [`${repo.lines[path]} ${path}\n`] : [])).join(''))
     if (given === 'none') return done('', 128)
     if (verb === 'rev-parse') return done(`${repo.root}\n\n`)
+    if (verb === 'worktree' && setting.hasNoTrees) throw new Error('timed out')
     if (verb === 'worktree') return done(repo.worktrees.map(path => `worktree ${path}\n\n`).join(''))
     if (verb === 'status') return done(repo.status)
     let listing = ''
@@ -275,6 +276,47 @@ test('a subagent in its own worktree lights the same map', async ($, on) => {
   await clock.settle()
   expect(look(asked.blits.at(-1)!, 60).text).toMatch(/read +src\/a\.ts/)
   await ui.unmount()
+})
+
+test('a worktree made after the map opened lights it too, and is looked up once', async ($, on) => {
+  const { asked, clock, repo } = engine(on)
+  on('tool.call', () => READ)
+  await $.command.run(TOGGLE)
+  const ui = await $.ui.mount(pane(60, 24))
+  for (const tree of ['/r/.claude/worktrees/late', '/elsewhere/tree']) {
+    repo.worktrees.push(tree)
+    asked.runs.length = 0
+    for (const file of ['a', 'b', 'a']) await $.tool.call({ tool: 'Read', file_path: `${tree}/src/${file}.ts` })
+    await clock.settle()
+    const { text } = look(asked.blits.at(-1)!, 60)
+    expect(text).toMatch(/2 read/)
+    expect(text).toMatch(/read +src\/a\.ts/)
+    expect(asked.runs.filter(run => run === 'git worktree').length).toBe(1)
+  }
+  await ui.unmount()
+})
+
+test('a file new to the map still shows when git cannot list worktrees', async ($, on) => {
+  const setting = { hasNoTrees: false }
+  const { asked, clock } = engine(on, {}, setting)
+  on('tool.call', () => READ)
+  await $.command.run(TOGGLE)
+  const ui = await $.ui.mount(pane(60, 24))
+  setting.hasNoTrees = true
+  await $.tool.call({ tool: 'Read', file_path: '/r/src/ignored.ts' })
+  await clock.settle()
+  expect(look(asked.blits.at(-1)!, 60).text).toMatch(/read +src\/ignored\.ts/)
+  await ui.unmount()
+})
+
+test('a folder that is in no worktree is asked about once', async ($, on) => {
+  const { asked, clock } = engine(on)
+  on('tool.call', () => READ)
+  await $.command.run(TOGGLE)
+  asked.runs.length = 0
+  for (let i = 0; i < 5; i += 1) await $.tool.call({ tool: 'Read', file_path: `/tmp/notes/${i}.md` })
+  await clock.settle()
+  expect(asked.runs).toEqual(['git worktree'])
 })
 
 test('NO_COLOR draws in the terminal\'s own colors', async ($, on) => {

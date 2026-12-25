@@ -34,6 +34,8 @@ let session = ''
 let loading: Promise<void> | null = null
 let top = ''
 let roots: string[] = []
+/** Folders with a file the map does not know, and the look for a worktree made since that has them. */
+const lookups = new Map<string, Promise<void>>()
 let sizes = new Map<string, number>()
 let dirty: ReadonlySet<string> = new Set()
 let problem = ''
@@ -74,12 +76,30 @@ async function loadRoots($: EngineInterface): Promise<void> {
   const [found = '', prefix = ''] = (where?.text ?? '').split('\n')
   top = found
   roots = []
+  lookups.clear()
   if (top === '') return
   // The repo's folder as git spells it and as the session does, when a link differs
   const inside = '/' + prefix.replace(/\/$/, '')
   const spelled = prefix === '' ? root : root.endsWith(inside) ? root.slice(0, -inside.length) : top
   const trees = await git($, top, ['worktree', 'list', '--porcelain'])
   roots = [...new Set([top, spelled, ...parseWorktrees(trees?.text ?? '')])]
+}
+
+/** Learns of worktrees made since the map opened, asking git once for each folder it has not met. */
+async function findTrees($: EngineInterface, paths: Iterable<string>): Promise<void> {
+  const folders = new Set<string>()
+  for (const path of paths) if (!sizes.has(repoPath(path, roots) ?? '')) folders.add(path.slice(0, path.lastIndexOf('/')))
+  const isNew = [...folders].some(folder => !lookups.has(folder))
+  const look = isNew
+    ? git($, top, ['worktree', 'list', '--porcelain']).then(
+        trees => {
+          roots = [...new Set([...roots, ...parseWorktrees(trees?.text ?? '')])]
+        },
+        () => {},
+      )
+    : null
+  for (const folder of folders) if (look !== null && !lookups.has(folder)) lookups.set(folder, look)
+  await Promise.all([...folders].map(folder => lookups.get(folder)))
 }
 
 /** Reads the repo's files and what is changed in them. True when the map is not the same after. */
@@ -252,9 +272,12 @@ async function observe($: EngineInterface, call: Call, outcome: Outcome & { isRe
     await (loading ??= load($))
     if (top === '') return
     const cwd = await folder
-    const lines = await countLines($, unmeasured(call, outcome, cwd))
+    const context = { ts, harness: 'claude-code', session, cwd }
+    const open = unmeasured(call, outcome, cwd)
+    await findTrees($, [...open, ...toEvents(call, outcome, context).map(event => event.path)])
+    const lines = await countLines($, open)
     const byFile = new Map<string, CodeEvent[]>()
-    for (const event of toEvents(call, outcome, { ts, harness: 'claude-code', session, cwd, lines })) {
+    for (const event of toEvents(call, outcome, { ...context, lines })) {
       const name = repoPath(event.path, roots)
       // A command names folders and files outside the map too
       if (name === null || !(FILE_TOOLS.has(call.tool) || event.op === 'edit' || event.op === 'create' || sizes.has(name))) continue
