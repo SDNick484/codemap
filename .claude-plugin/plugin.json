@@ -1,6 +1,6 @@
 {
   "name": "codemap",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A live treemap of the repo in a docked pane, showing which code is being read and edited",
   "author": { "name": "Nick Andrade" },
   "license": "MIT"
